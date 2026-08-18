@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARKONA — Незакрытые заявки (поток MAX)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* СВЕТЛАЯ тема */
+    --canvas:#EEF0EC;        /* фон страницы — тёплый светло-серый */
+    --canvas-2:#F6F7F4;      /* фон тулбара */
+    --card:#FFFFFF;          /* карточки */
+    --ink:#1B1E23;           /* основной текст (почти чёрный) */
+    --ink-2:#5A626C;         /* приглушённый текст */
+    --muted:#8A9099;
+    --line:#E1E4DF;          /* линии/границы */
+    --line-2:#EDEFEA;
+
+    --amber:#F5A800;         /* фирменный жёлтый ARKONA */
+    --amber-deep:#C77F00;
+    --amber-soft:#FFF5DC;    /* мягкая жёлтая подложка */
+    --ink-bar:#15171B;       /* тонкая чёрная брендовая полоса */
+
+    --ok:#1E8A4C; --ok-soft:#E7F5EC;
+    --warn:#E07A1F; --warn-soft:#FDEFDE;   /* «требует внимания» — оранжевый */
+    --bad:#DC2F2A;  --bad-soft:#FBE7E6;    /* «маяк» — красный */
+
+    --font-display:'Oswald','Arial Narrow',sans-serif;
+    --font-body:'IBM Plex Sans',system-ui,-apple-system,Segoe UI,Arial,sans-serif;
+    --font-mono:'IBM Plex Mono',ui-monospace,'Courier New',monospace;
+    --shadow:0 1px 2px rgba(20,24,30,.05), 0 6px 18px rgba(20,24,30,.06);
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+
+  /* ---------- Брендовая полоса (чёрная, тонкая — логотип читается) ---------- */
+  .brandbar{background:var(--ink-bar);color:#fff}
+  .brandbar__row{max-width:1320px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 22px}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0}
+  .brand__a{font-family:var(--font-display);font-weight:700;font-size:20px;line-height:1;color:var(--ink-bar);background:var(--amber);width:34px;height:34px;display:grid;place-items:center;border-radius:6px;box-shadow:0 0 0 2px rgba(245,168,0,.25)}
+  .brand__txt{display:flex;flex-direction:column;line-height:1.05}
+  .brand__name{font-family:var(--font-display);font-weight:600;letter-spacing:.16em;font-size:17px}
+  .brand__sub{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.28em;color:var(--amber);text-transform:uppercase}
+  .brand__live{display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:11px;color:#C7CBD2;white-space:nowrap}
+  .day-stat{margin-left:auto;margin-right:16px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:5px 14px;font-size:13px;font-weight:600;color:#EDEFEA;white-space:nowrap}
+  .day-stat b{font-weight:700}
+  @media (max-width:640px){ .day-stat{display:none} }
+  .dot{width:8px;height:8px;border-radius:50%;background:#41d07f;box-shadow:0 0 0 0 rgba(65,208,127,.6);animation:pulseDot 2s infinite}
+  @keyframes pulseDot{0%{box-shadow:0 0 0 0 rgba(65,208,127,.55)}70%{box-shadow:0 0 0 7px rgba(65,208,127,0)}100%{box-shadow:0 0 0 0 rgba(65,208,127,0)}}
+
+  /* ---------- Тревожный баннер (когда есть «маяки») ---------- */
+  .alarm{display:none;background:var(--bad);color:#fff;font-weight:600}
+  .alarm.on{display:block;animation:alarmFlash 1.1s ease-in-out infinite}
+  .alarm__row{max-width:1320px;margin:0 auto;padding:10px 22px;display:flex;align-items:center;gap:10px;font-size:14px}
+  @keyframes alarmFlash{0%,100%{background:#DC2F2A}50%{background:#B81F1B}}
+
+  /* ---------- Тулбар: счётчики/фильтры/поиск ---------- */
+  .toolbar{position:sticky;top:0;z-index:40;background:var(--canvas-2);border-bottom:1px solid var(--line)}
+  .toolbar__row{max-width:1320px;margin:0 auto;padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .filters{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:7px;transition:.12s;user-select:none}
+  .chip:hover{border-color:#cfd3cc}
+  .chip.active{background:var(--ink-bar);color:#fff;border-color:var(--ink-bar)}
+  .chip__n{font-family:var(--font-mono);font-size:12px;background:var(--line-2);color:var(--ink);border-radius:999px;padding:1px 7px;min-width:20px;text-align:center}
+  .chip.active .chip__n{background:rgba(255,255,255,.18);color:#fff}
+  .chip[data-f="critical"].active{background:var(--bad);border-color:var(--bad)}
+  .chip[data-f="attention"].active{background:var(--warn);border-color:var(--warn)}
+  .chip[data-f="closed"].active{background:var(--ok);border-color:var(--ok)}
+
+  .spacer{flex:1 1 auto}
+  .search{position:relative}
+  .search input{font-family:var(--font-body);font-size:13px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 12px 8px 32px;width:230px;color:var(--ink);outline:none}
+  .search input:focus{border-color:var(--amber)}
+  .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.5}
+  .toggle{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);font-weight:600;cursor:pointer;user-select:none;white-space:nowrap}
+  .sw{width:38px;height:22px;border-radius:999px;background:#d6dad3;position:relative;transition:.15s;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:.15s}
+  .toggle.on .sw{background:var(--amber)}
+  .toggle.on .sw::after{left:18px}
+
+  /* ---------- Сетка карточек ---------- */
+  .wrap{max-width:1320px;margin:0 auto;padding:20px 22px 60px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .empty{text-align:center;color:var(--muted);padding:70px 20px;font-size:14px}
+  .op-set{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2);border:1px dashed var(--line);border-radius:8px;padding:7px 11px;white-space:nowrap;user-select:none}
+  .op-set:hover{border-color:var(--amber);color:var(--amber-deep)}
+  .op-set #opName{color:var(--ink)}
+  .chip--report{border-color:var(--amber);color:var(--amber-deep);background:var(--amber-soft)}
+  .chip--report.active{background:var(--amber);color:var(--ink-bar);border-color:var(--amber)}
+  /* ----- Отчёты ----- */
+  .reports{display:flex;flex-direction:column;gap:16px}
+  .rep-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:12px;box-shadow:var(--shadow);padding:14px 16px}
+  .kpi__v{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1;color:var(--ink)}
+  .kpi__l{font-size:12.5px;color:var(--muted);margin-top:6px;font-weight:500}
+  .kpi.ok{border-left-color:var(--ok)} .kpi.bad{border-left-color:var(--bad)} .kpi.warn{border-left-color:var(--warn)}
+  .rep-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:760px){ .rep-row{grid-template-columns:1fr} }
+  .rep-card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:16px}
+  .rep-card h3{margin:0 0 12px;font-size:14px;font-weight:700;color:var(--ink);font-family:var(--font-display);text-transform:uppercase;letter-spacing:.04em}
+  .rep-tbl{width:100%;border-collapse:collapse;font-size:14px}
+  .rep-tbl td{padding:7px 4px;border-bottom:1px solid var(--line-2)}
+  .rep-tbl td:last-child{text-align:right;font-family:var(--font-mono);font-weight:600}
+  .rep-tbl tr:last-child td{border-bottom:none}
+  .rep-name{font-weight:600;color:var(--ink)}
+  .rep-bar{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+  .rep-bar__lbl{width:64px;color:var(--ink-2);font-family:var(--font-mono);flex:none}
+  .rep-bar__track{flex:1;background:var(--line-2);border-radius:6px;height:18px;overflow:hidden}
+  .rep-bar__fill{height:100%;background:var(--ok);border-radius:6px;min-width:2px}
+  .rep-bar__n{width:28px;text-align:right;font-family:var(--font-mono);font-weight:600;color:var(--ink);flex:none}
+  .rep-empty{color:var(--muted);font-size:13px;padding:8px 0}
+  .rep-note{font-size:11.5px;color:var(--muted);margin-top:8px}
+  .rep-dayswitch{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .rep-day{cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;transition:.12s}
+  .rep-day:hover{border-color:var(--amber)}
+  .rep-day.active{background:var(--ink-bar);color:#fff;border-color:var(--ink-bar)}
+  .cmp-arrow{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;font-family:var(--font-mono)}
+  .cmp-arrow.up{color:var(--ok)}
+  .cmp-arrow.down{color:var(--bad)}
+  .cmp-arrow.flat{color:var(--muted)}
+  .rep-date{display:inline-flex;align-items:center;gap:6px;margin-left:6px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:#fff;font-size:13px;color:var(--ink-2);font-weight:600}
+  .rep-date input{border:none;background:transparent;font:inherit;color:var(--ink);outline:none;padding:2px 0;font-family:var(--font-mono)}
+  .rep-date:hover{border-color:var(--amber)}
+  .kpi.bad{border-left-color:var(--bad)}
+
+  /* ---------- Карточка заявки ---------- */
+  .req{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column;transition:.15s}
+  .req.s-attention{border-left-color:var(--warn)}
+  .req.s-critical{border-left-color:var(--bad);animation:beacon 1.5s ease-in-out infinite}
+  .req.s-closed{opacity:.62;border-left-color:var(--ok);box-shadow:none}
+  @keyframes beacon{0%,100%{box-shadow:0 0 0 0 rgba(220,47,42,.0),var(--shadow)}50%{box-shadow:0 0 0 4px rgba(220,47,42,.18),0 6px 18px rgba(220,47,42,.12)}}
+
+  .req__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:13px 15px 9px}
+  .req__obj{font-weight:700;font-size:15.5px;color:var(--ink);line-height:1.25}
+  .req__id{font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-top:2px}
+  .badge{font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+  .badge.fresh{background:var(--amber-soft);color:var(--amber-deep)}
+  .badge.attention{background:var(--warn-soft);color:#A8540A}
+  .badge.critical{background:var(--bad-soft);color:#A81B17}
+  .badge.closed{background:var(--ok-soft);color:#176B3A}
+
+  .req__body{padding:2px 15px 10px;display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13px}
+  .req__body dt{color:var(--muted);font-weight:500}
+  .req__body dd{margin:0;color:var(--ink);font-weight:500}
+  .req__tech{font-weight:700}
+  .req__head{cursor:pointer}
+  .req__head:hover .req__obj{color:var(--amber-deep)}
+  .req__expand{color:var(--amber-deep);font-weight:600}
+  .req__expand .chev{display:inline-block;transition:transform .15s}
+  .req.expanded .req__expand .chev{transform:rotate(180deg)}
+  .req__text{display:none;margin:0 15px 11px;padding:10px 12px;background:var(--canvas-2);border:1px solid var(--line-2);border-radius:8px;font-size:13px;color:var(--ink);white-space:pre-wrap;line-height:1.45}
+  .req.expanded .req__text{display:block}
+
+  .req__foot{margin-top:auto;border-top:1px solid var(--line-2);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 15px;background:#FBFCFA}
+  .timer{font-family:var(--font-mono);font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:7px;color:var(--ink-2)}
+  .timer b{color:var(--ink)}
+  .s-attention .timer b{color:#A8540A}
+  .s-critical .timer b{color:var(--bad)}
+  .timer .ic{width:14px;height:14px;opacity:.7}
+
+  .req__actions{display:flex;gap:6px;align-items:center}
+  .btn-close{cursor:pointer;border:none;background:var(--ok);color:#fff;font-weight:700;font-size:13px;border-radius:8px;padding:8px 14px;display:inline-flex;align-items:center;gap:7px;transition:.12s}
+  .btn-close:hover{background:#176B3A}
+  .btn-cancel{cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink-2);font-weight:600;font-size:12.5px;border-radius:8px;padding:8px 11px;transition:.12s}
+  .btn-cancel:hover{background:var(--bad-soft);color:#A81B17;border-color:var(--bad)}
+  .req__closed-meta.is-cancel{color:var(--muted)}
+  .req.s-cancel{opacity:.45;border-left-color:var(--muted)!important;box-shadow:none}
+  .req.s-cancel .req__closed-meta{color:var(--muted)}
+  .req__closed-meta{font-size:12px;color:var(--ok);font-weight:600;display:inline-flex;align-items:center;gap:6px}
+  .src{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);background:var(--line-2);border-radius:5px;padding:2px 7px}
+
+  footer{max-width:1320px;margin:0 auto;padding:0 22px 40px;color:var(--muted);font-size:11.5px;text-align:center}
+
+  @media (max-width:560px){
+    .search input{width:150px}
+    .brand__sub{display:none}
+    .grid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+  <!-- Брендовая полоса -->
+  <div class="brandbar">
+    <div class="brandbar__row">
+      <div class="brand">
+        <div class="brand__a">А</div>
+        <div class="brand__txt">
+          <div class="brand__name">ARKONA</div>
+          <div class="brand__sub">Спецтехника · Операторская</div>
+        </div>
+      </div>
+      <div id="dayStat" class="day-stat"></div>
+      <div class="brand__live"><span class="dot"></span><span id="liveLabel">MAX · подключение…</span></div>
+    </div>
+  </div>
+
+  <!-- Тревожный баннер -->
+  <div class="alarm" id="alarm">
+    <div class="alarm__row">🚨 <span id="alarmText">2 заявки горят</span> — закройте срочно (реакция ✓ в чате MAX)</div>
+  </div>
+
+  <!-- Тулбар -->
+  <div class="toolbar">
+    <div class="toolbar__row">
+      <div class="filters" id="filters">
+        <div class="chip active" data-f="open">Открытые <span class="chip__n" id="n-open">0</span></div>
+        <div class="chip" data-f="critical">🔴 Маяк <span class="chip__n" id="n-critical">0</span></div>
+        <div class="chip" data-f="attention">🟠 Внимание <span class="chip__n" id="n-attention">0</span></div>
+        <div class="chip" data-f="closed">✓ Закрытые <span class="chip__n" id="n-closed">0</span></div>
+        <div class="chip" data-f="all">Все <span class="chip__n" id="n-all">0</span></div>
+        <div class="chip chip--report" data-f="reports">📊 Отчёты</div>
+      </div>
+      <div class="spacer"></div>
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="search" type="text" placeholder="Поиск: объект, техника, заказчик…">
+      </div>
+      <div class="toggle on" id="tgSound"><span class="sw"></span>Звук</div>
+      <div class="op-set" id="opSet" title="Кто закрывает заявки с этого экрана (для отчёта «кто закрыл»)">👤 <span id="opName">оператор</span></div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="grid" id="grid"></div>
+    <div class="empty" id="empty" style="display:none">Нет заявок в этом фильтре</div>
+    <div class="reports" id="reports" style="display:none"></div>
+  </div>
+
+  <footer id="foot"></footer>
+
+<script>
+/* ============================================================
+   ARKONA — реестр незакрытых заявок (поток из чата MAX)
+   Один файл, работает по двойному клику (демо-режим).
+   Если рядом поднят бэкенд (server.js) — подхватит WebSocket.
+   ============================================================ */
+
+/* --- Пороги маяка (минуты) --- */
+const T_ATTENTION = 8;     // 🟠 требует внимания
+const T_CRITICAL  = 20;    // 🔴 маяк: пульсация + баннер + звук
+
+const state = {
+  reqs: [],
+  filter: 'open',
+  query: '',
+  flow: true,
+  sound: true,
+  seq: 1,
+  alarmed: new Set(),   // по каким заявкам уже пищали
+  expanded: new Set(),  // какие карточки раскрыты (показывают полный текст)
+};
+
+/* ---------- утилиты ---------- */
+const $ = s => document.querySelector(s);
+function nowMs(){ return performance.timeOrigin + performance.now(); }   // монотонно, без Date.now-зависимости в рендере
+function ageMin(r){ return (nowMs() - r.createdAt) / 60000; }
+function fmtTimer(ms){
+  const total = Math.max(0, Math.floor(ms/60000)); // целые минуты, без секунд
+  const h = Math.floor(total/60), m = total%60;
+  if(h>0) return h+' ч '+m+' мин';
+  if(total<1) return 'меньше минуты';
+  return m+' мин';
+}
+function statusOf(r){
+  if(r.closed) return r.closedBy==='cancel' ? 'cancel' : 'closed';
+  const a = ageMin(r);
+  if(a >= T_CRITICAL) return 'critical';
+  if(a >= T_ATTENTION) return 'attention';
+  return 'open';
+}
+
+/* ---------- демо-данные (имитация распарсенных из MAX заявок) ---------- */
+const OBJ = ['ЖК «Северный», Балашиха','Склад «Логопарк А107»','Дорога М-12, участок 14','Котлован, ул. Лесная 8',
+  'ТЦ «Меридиан», паркинг','Коттедж, пос. Зелёный','Площадка «Бетон-Юг»','Реконструкция моста, Мытищи',
+  'Карьер «Песковский»','Развязка, Каширское ш.','Терминал «Восток-2»','Благоустройство, парк «Дубки»'];
+const TECH = [
+  {n:'Самосвал 25 т', q:'3 ед.', rate:'2 400 ₽/ч'},
+  {n:'Экскаватор-погрузчик JCB', q:'1 ед.', rate:'2 100 ₽/ч'},
+  {n:'Автокран 25 т', q:'1 ед.', rate:'3 200 ₽/ч'},
+  {n:'Фронтальный погрузчик', q:'2 ед.', rate:'1 900 ₽/ч'},
+  {n:'Гусеничный экскаватор 1.5 м³', q:'1 ед.', rate:'2 700 ₽/ч'},
+  {n:'Бетононасос 36 м', q:'1 ед.', rate:'4 500 ₽/ч'},
+  {n:'Трал 40 т', q:'1 ед.', rate:'85 ₽/км'},
+  {n:'Каток дорожный', q:'2 ед.', rate:'1 700 ₽/ч'},
+  {n:'Манипулятор 5 т', q:'1 ед.', rate:'2 000 ₽/ч'},
+  {n:'Самосвал 10 т', q:'4 ед.', rate:'1 600 ₽/ч'},
+];
+const CUST = ['ООО «СтройМонолит»','ИП Гасанов Р.А.','АО «ДорТрест»','ООО «Партнёр-Строй»','ПМК-7','ООО «БетонИнвест»','ГК «Высота»','ООО «ЗемРабота»'];
+const WHO  = ['Алексей · прораб','Марина · снабжение','Игорь · логист','Сергей · бригадир','Ольга · ПТО','Руслан · прораб'];
+const START= ['сегодня 14:00','завтра 08:00','сегодня 18:00','завтра 07:30','послезавтра 09:00','сегодня 22:00 (ночь)'];
+const DUR  = ['смена 8 ч','2 смены','3 дня','до конца недели','разово, ~4 ч','вахта 15 дней'];
+const CHAT = ['MAX · Заявки/Спецтехника','MAX · Диспетчерская','MAX · Объекты-Север','MAX · Общий чат'];
+
+function pick(a){ return a[Math.floor((performance.now()*7 + state.seq*131) % a.length)]; }
+let _r = 20261;
+function rnd(){ _r = (_r*1103515245 + 12345) & 0x7fffffff; return _r/0x7fffffff; } // детерминированный псевдослучай
+function pickR(a){ return a[Math.floor(rnd()*a.length)]; }
+
+function makeReq(ageMinutes){
+  const t = pickR(TECH);
+  const id = 'MAX-' + String(1000 + state.seq).padStart(4,'0');
+  state.seq++;
+  return {
+    id,
+    object: pickR(OBJ),
+    customer: pickR(CUST),
+    tech: t.n, qty: t.q, rate: t.rate,
+    start: pickR(START),
+    duration: pickR(DUR),
+    contact: pickR(WHO),
+    source: pickR(CHAT),
+    manager: pickR(['Даня','Алёна','Игорь','Марина','Сергей']),
+    text: `#заявка ${t.n} — ${t.q}\nОбъект: ${pickR(OBJ)}\nСтарт: ${pickR(START)}, ${pickR(DUR)}\nСтавка: ${t.rate}\nКонтакт: ${pickR(WHO)}`,
+    createdAt: nowMs() - (ageMinutes||0)*60000,
+    closed: false, closedAt: null,
+  };
+}
+
+/* стартовый набор — часть заявок «висит» уже какое-то время */
+function seed(){
+  const ages = [27, 22, 14, 11, 6, 3, 1, 23];   // минуты «висения»
+  ages.forEach(a => state.reqs.push(makeReq(a)));
+  // пара уже закрытых — для вкладки «Закрытые»
+  for(let i=0;i<2;i++){ const r = makeReq(35+i*5); r.closed=true; r.closedAt=nowMs()-i*120000; state.reqs.push(r); }
+}
+
+/* ---------- звук ---------- */
+/* Писки убраны по просьбе: НИКАКИХ звуков на новую/критичную заявку. */
+function beep(kind){ /* no-op — оставлен только звук закрытия (close.mp3) */ }
+/* звук закрытия заявки — из файла close.mp3 */
+let _closeAudio=null, _audioUnlocked=false;
+function _initAudio(){
+  if(!_closeAudio){ try{ _closeAudio = new Audio('close.mp3'); _closeAudio.preload='auto'; }catch(e){} }
+  return _closeAudio;
+}
+/* Браузер блокирует автозвук без действия пользователя. Разблокируем при ПЕРВОМ
+   клике/нажатии на странице — после этого звук закрытия играет и при реакции. */
+function unlockAudio(){
+  if(_audioUnlocked) return;
+  const a=_initAudio(); if(!a) return;
+  a.volume=1;
+  a.play().then(()=>{ a.pause(); a.currentTime=0; _audioUnlocked=true; }).catch(()=>{});
+}
+['click','keydown','pointerdown','touchstart'].forEach(ev=>document.addEventListener(ev, unlockAudio));
+function playClose(){
+  if(!state.sound) return;
+  const a=_initAudio(); if(!a) return;
+  try{ a.currentTime=0; a.play().catch(()=>{}); }catch(e){}
+}
+
+/* ---------- рендер ---------- */
+const grid = $('#grid'), empty = $('#empty');
+const cards = new Map(); // id -> element
+
+function rankOpen(r){ // выше — критичнее и старше
+  const s = statusOf(r);
+  const w = s==='critical'?0 : s==='attention'?1 : 2;
+  return w*1e13 + (1e12 - r.createdAt%1e12); // в группе — старые выше
+}
+
+function sortReqs(list){
+  return list.slice().sort((a,b)=>{
+    if(a.closed!==b.closed) return a.closed?1:-1;
+    if(a.closed && b.closed) return b.closedAt - a.closedAt;
+    return rankOpen(a) - rankOpen(b);
+  });
+}
+
+function matchesFilter(r){
+  const s = statusOf(r);
+  switch(state.filter){
+    case 'open': return !r.closed;
+    case 'critical': return s==='critical';
+    case 'attention': return s==='attention';
+    case 'closed': return r.closed;
+    case 'all': return true;
+  }
+}
+function matchesQuery(r){
+  if(!state.query) return true;
+  const q = state.query.toLowerCase();
+  return (r.object+' '+r.tech+' '+(r.manager||'')+' '+r.customer+' '+r.contact+' '+r.id).toLowerCase().includes(q);
+}
+
+function cardHtml(r){
+  const s = statusOf(r);
+  const badge = r.closed
+    ? '<span class="badge closed">✓ Закрыта</span>'
+    : s==='critical' ? '<span class="badge critical">🔴 Маяк</span>'
+    : s==='attention'? '<span class="badge attention">🟠 Внимание</span>'
+    : '<span class="badge fresh">🟡 Новая</span>';
+  const tech = (r.tech && r.tech!=='—') ? r.tech : '';
+  const mgr = (r.manager || '').trim();
+  let title = tech ? cap(tech) : (firstLine(r.text) || r.object || 'Заявка');
+  if(mgr) title += ' — ' + mgr;
+  const hasText = !!(r.text && r.text.trim());
+  return `
+    <div class="req__head" data-toggle>
+      <div>
+        <div class="req__obj">${esc(title)}</div>
+        <div class="req__id">${esc(r.source)}${hasText?' · <span class="req__expand">вся заявка <span class="chev">▾</span></span>':''}</div>
+      </div>
+      ${badge}
+    </div>
+    <dl class="req__body">
+      ${tech ? row('Техника', joinDot(r.tech, r.qty), 'req__tech') : ''}
+      ${row('Контакт', r.contact)}
+    </dl>
+    ${ hasText ? `<div class="req__text">${esc(r.text)}</div>` : '' }
+    <div class="req__foot">
+      ${ r.closed
+        ? `<span class="req__closed-meta ${r.closedBy==='cancel'?'is-cancel':''}">${r.closedBy==='cancel'?'⊘ отменена':'✓ ' + (r.closedBy==='manual'?'закрыта оператором':'закрыта реакцией')}${r.closedByName?' · '+esc(r.closedByName):''}</span><span class="timer">висела <b>${fmtTimer((r.closedAt-r.createdAt))}</b></span>`
+        : `<span class="timer" data-timer><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>висит <b>00:00</b></span>
+           <div class="req__actions"><button class="btn-cancel" data-cancel title="Заказчик отменил — заявка не идёт в статистику">⊘ Отменить</button><button class="btn-close" data-close>✓ Закрыть</button></div>` }
+    </div>`;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function row(dt, val, cls){ val=(val==null?'':String(val)).trim(); if(!val||val==='—') return ''; return `<dt>${dt}</dt><dd class="${cls||''}">${esc(val)}</dd>`; }
+function joinDot(a,b){ a=(a||'').toString().trim(); b=(b||'').toString().trim(); return [a,b].filter(x=>x&&x!=='—').join(' · '); }
+function hasFields(r){ return !!(joinDot(r.tech,r.qty)||r.customer||r.start||r.rate||r.contact); }
+function firstLine(t){ t=(t||'').toString(); for(const ln of t.split(/\r?\n/)){ const s=ln.trim(); if(s) return s.slice(0,120);} return ''; }
+function cap(s){ s=(s||'').toString().trim(); return s ? s.charAt(0).toUpperCase()+s.slice(1) : s; }
+
+function render(){
+  const reportsEl = $('#reports');
+  if(state.filter==='reports'){
+    grid.style.display='none'; empty.style.display='none'; reportsEl.style.display='flex';
+    renderReports(); updateCounters(); return;
+  }
+  grid.style.display=''; reportsEl.style.display='none';
+  const visible = sortReqs(state.reqs.filter(r=>matchesFilter(r)&&matchesQuery(r)));
+  const seen = new Set();
+  // создаём/обновляем
+  visible.forEach((r,i)=>{
+    seen.add(r.id);
+    let el = cards.get(r.id);
+    if(!el){
+      el = document.createElement('div');
+      el.className='req';
+      el.dataset.id=r.id;
+      el.innerHTML=cardHtml(r);
+      bindCard(el,r);
+      cards.set(r.id,el);
+    } else {
+      // обновляем только класс-статус и контент при смене состояния
+      const sig = statusOf(r)+'|'+r.closed;
+      if(el.dataset.sig!==sig){ el.innerHTML=cardHtml(r); bindCard(el,r); }
+    }
+    el.dataset.sig = statusOf(r)+'|'+r.closed;
+    el.className = 'req s-'+statusOf(r) + (state.expanded.has(String(r.id))?' expanded':'');
+    // порядок
+    if(grid.children[i]!==el) grid.insertBefore(el, grid.children[i]||null);
+  });
+  // удаляем отфильтрованные
+  [...cards.keys()].forEach(id=>{ if(!seen.has(id)){ cards.get(id).remove(); cards.delete(id);} });
+  empty.style.display = visible.length? 'none':'block';
+  updateCounters();
+  tickTimers();
+}
+
+/* ---------- Отчёты за день ---------- */
+function fmtDur(ms){
+  const s=Math.max(0,Math.round(ms/1000)); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60);
+  if(h>0) return h+' ч '+m+' мин';
+  if(m>0) return m+' мин';
+  return s+' сек';
+}
+async function renderReports(){
+  const day = state.reportDay || 'today';
+  // определяем период
+  let mode='day', label='за сегодня', fromIso=null, toIso=null, prevFrom=null, prevTo=null;
+  const today = ymdOffset(0);
+  if(day==='today'){ mode='day'; label='за сегодня'; fromIso=toIso=today; }
+  else if(day==='yesterday'){ mode='day'; label='за вчера'; fromIso=toIso=ymdOffset(-1); }
+  else if(day==='2day'){ mode='day'; label='за позавчера'; fromIso=toIso=ymdOffset(-2); }
+  else if(day==='week'){ mode='range'; label='за 7 дней'; fromIso=ymdOffset(-6); toIso=today; prevFrom=ymdOffset(-13); prevTo=ymdOffset(-7); }
+  else if(day==='month'){ mode='range'; label='за 30 дней'; fromIso=ymdOffset(-29); toIso=today; prevFrom=ymdOffset(-59); prevTo=ymdOffset(-30); }
+  else { mode='day'; label='за '+day; fromIso=toIso=day; }
+  // источник данных
+  let reqs = state.reqs;
+  if(mode==='range'){
+    try{
+      const r = await fetch(apiBase()+'/api/range?from='+fromIso+'&to='+toIso, {cache:'no-store'});
+      const d = await r.json(); reqs = d.reqs || [];
+    }catch(e){ reqs=[]; }
+  } else if(!(day==='today')){
+    try{
+      const r = await fetch(apiBase()+'/api/day?day='+fromIso, {cache:'no-store'});
+      const d = await r.json(); reqs = d.reqs || [];
+    }catch(e){ reqs=[]; }
+  }
+  const dayLabel = label;
+  // предыдущий период (для сравнения)
+  let prev = null;
+  if(mode==='range' && prevFrom){
+    try{
+      const r2 = await fetch(apiBase()+'/api/range?from='+prevFrom+'&to='+prevTo, {cache:'no-store'});
+      const d2 = await r2.json();
+      const pr = d2.reqs || [];
+      const pClosed = pr.filter(r=>r.closed && r.closedAt && r.closedBy!=='cancel');
+      const pTimes = pClosed.map(r=>r.closedAt-r.createdAt).filter(x=>x>=0);
+      const pAvg = pTimes.length ? pTimes.reduce((a,b)=>a+b,0)/pTimes.length : 0;
+      prev = { total: pr.length, closed: pClosed.length, avg: pAvg,
+               cancelled: pr.filter(r=>r.closedBy==='cancel').length };
+    }catch(e){ prev=null; }
+  }
+  const all = reqs;
+  const closed = all.filter(r=>r.closed && r.closedAt && r.closedBy!=='cancel');   // отменённые НЕ в статистику
+  const cancelled = all.filter(r=>r.closedBy==='cancel').length;
+  const open = all.filter(r=>!r.closed);
+  const times = closed.map(r=>r.closedAt-r.createdAt).filter(x=>x>=0).sort((a,b)=>a-b);
+  const avg = times.length ? times.reduce((a,b)=>a+b,0)/times.length : 0;
+  const med = times.length ? times[Math.floor(times.length/2)] : 0;
+
+  // кто закрыл
+  const byPerson = {};
+  closed.forEach(r=>{ const k=(r.closedByName||'').trim() || (r.closedBy==='reaction'?'реакцией (имя не определено)':'с доски'); byPerson[k]=(byPerson[k]||0)+1; });
+  const persons = Object.entries(byPerson).sort((a,b)=>b[1]-a[1]);
+
+  // как закрывали
+  const byReaction = closed.filter(r=>r.closedBy==='reaction').length;
+  const byManual = closed.filter(r=>r.closedBy!=='reaction').length;
+
+  // по часам — закрытия
+  const hours = new Array(24).fill(0);
+  closed.forEach(r=>{ const h=new Date(r.closedAt).getHours(); hours[h]++; });
+  const maxH = Math.max(1, ...hours);
+  const firstH = hours.findIndex(x=>x>0), lastH = 23-[...hours].reverse().findIndex(x=>x>0);
+
+  // по часам — ПОСТУПЛЕНИЕ
+  const inH = new Array(24).fill(0);
+  all.forEach(r=>{ if(r.createdAt){ inH[new Date(r.createdAt).getHours()]++; } });
+  const maxIn = Math.max(1, ...inH);
+  const inFirst = inH.findIndex(x=>x>0), inLast = 23-[...inH].reverse().findIndex(x=>x>0);
+  const peakInH = inH.indexOf(Math.max(...inH));
+  const peakInCount = Math.max(...inH);
+
+  // топ типов техники
+  const techMap = {};
+  all.forEach(r=>{
+    const t=(r.tech||'').replace(/—/g,'').trim();
+    if(!t) return;
+    // разбить по «, » для составных
+    t.split(/,\s*/).forEach(x=>{ x=x.trim(); if(x) techMap[x]=(techMap[x]||0)+1; });
+  });
+  const techTop = Object.entries(techMap).sort((a,b)=>b[1]-a[1]).slice(0,7);
+  const techMaxN = techTop.length ? techTop[0][1] : 1;
+
+  // норматив: доля закрытых до порога маяка (T_CRITICAL мин)
+  const inTargetMs = T_CRITICAL*60000;
+  const inTarget = times.filter(t=>t<=inTargetMs).length;
+  const targetPct = times.length ? Math.round(inTarget/times.length*100) : 0;
+  // % отмен
+  const totalOutcome = closed.length + cancelled;
+  const cancelPct = totalOutcome ? Math.round(cancelled/totalOutcome*100) : 0;
+
+  const todayIso = ymdOffset(0);
+  const pickerVal = (mode==='day' && fromIso) ? fromIso : todayIso;
+  const daySw = `
+    <div class="rep-dayswitch">
+      <button class="rep-day ${day==='today'?'active':''}" data-d="today">Сегодня</button>
+      <button class="rep-day ${day==='yesterday'?'active':''}" data-d="yesterday">Вчера</button>
+      <button class="rep-day ${day==='2day'?'active':''}" data-d="2day">Позавчера</button>
+      <button class="rep-day ${day==='week'?'active':''}" data-d="week">📈 Неделя</button>
+      <button class="rep-day ${day==='month'?'active':''}" data-d="month">📊 Месяц</button>
+      <label class="rep-date"><span class="rep-date__l">📅 выбрать день:</span>
+        <input type="date" id="repDate" value="${pickerVal}" max="${todayIso}">
+      </label>
+    </div>`;
+  const kpis = `
+    <div class="rep-kpis">
+      <div class="kpi"><div class="kpi__v">${all.length}</div><div class="kpi__l">Поступило ${dayLabel}</div></div>
+      <div class="kpi ok"><div class="kpi__v">${closed.length}</div><div class="kpi__l">Закрыто ${dayLabel}</div></div>
+      <div class="kpi warn"><div class="kpi__v">${day==='today'?open.length:'—'}</div><div class="kpi__l">${day==='today'?'Открыто сейчас':'—'}</div></div>
+      <div class="kpi"><div class="kpi__v">${times.length?fmtDur(avg):'—'}</div><div class="kpi__l">Среднее время закрытия</div></div>
+      <div class="kpi"><div class="kpi__v">${times.length?fmtDur(med):'—'}</div><div class="kpi__l">Медианное время</div></div>
+      <div class="kpi ${targetPct>=70?'ok':(targetPct>=40?'warn':'bad')}"><div class="kpi__v">${times.length?targetPct+'%':'—'}</div><div class="kpi__l">В норматив (до ${T_CRITICAL} мин)</div></div>
+      ${cancelled?`<div class="kpi bad"><div class="kpi__v">${cancelled} <span style="font-size:14px;color:var(--muted)">· ${cancelPct}%</span></div><div class="kpi__l">Отменено заказчиком</div></div>`:''}
+      ${peakInCount?`<div class="kpi"><div class="kpi__v">${String(peakInH).padStart(2,'0')}:00</div><div class="kpi__l">Пик приёма (${peakInCount} заявок)</div></div>`:''}
+    </div>`;
+
+  const personsHtml = persons.length
+    ? `<table class="rep-tbl">${persons.map(([n,c])=>`<tr><td class="rep-name">${esc(n)}</td><td>${c}</td></tr>`).join('')}</table>`
+    : `<div class="rep-empty">Сегодня заявок ещё не закрывали.</div>`;
+
+  const methodHtml = closed.length ? `
+    <div class="rep-bar"><span class="rep-bar__lbl">реакцией</span><span class="rep-bar__track"><span class="rep-bar__fill" style="width:${closed.length?byReaction/closed.length*100:0}%"></span></span><span class="rep-bar__n">${byReaction}</span></div>
+    <div class="rep-bar"><span class="rep-bar__lbl">с доски</span><span class="rep-bar__track"><span class="rep-bar__fill" style="width:${closed.length?byManual/closed.length*100:0}%;background:var(--amber)"></span></span><span class="rep-bar__n">${byManual}</span></div>`
+    : `<div class="rep-empty">—</div>`;
+
+  let hoursHtml = '<div class="rep-empty">—</div>';
+  if(firstH>=0){
+    hoursHtml='';
+    for(let h=Math.max(0,firstH); h<=lastH; h++){
+      hoursHtml += `<div class="rep-bar"><span class="rep-bar__lbl">${String(h).padStart(2,'0')}:00</span><span class="rep-bar__track"><span class="rep-bar__fill" style="width:${hours[h]/maxH*100}%"></span></span><span class="rep-bar__n">${hours[h]||''}</span></div>`;
+    }
+  }
+
+  const extra = times.length ? `<div class="rep-note">Самая быстрая: ${fmtDur(times[0])} · самая долгая: ${fmtDur(times[times.length-1])}</div>` : '';
+
+  // разметка: поступление по часам
+  let inHoursHtml = '<div class="rep-empty">—</div>';
+  if(inFirst>=0){
+    inHoursHtml='';
+    for(let h=Math.max(0,inFirst); h<=inLast; h++){
+      inHoursHtml += `<div class="rep-bar"><span class="rep-bar__lbl">${String(h).padStart(2,'0')}:00</span><span class="rep-bar__track"><span class="rep-bar__fill" style="width:${inH[h]/maxIn*100}%;background:var(--amber)"></span></span><span class="rep-bar__n">${inH[h]||''}</span></div>`;
+    }
+  }
+  // разметка: топ техники
+  const techHtml = techTop.length
+    ? techTop.map(([n,c])=>`<div class="rep-bar"><span class="rep-bar__lbl" style="width:110px;font-family:var(--font-body);color:var(--ink)">${esc(n)}</span><span class="rep-bar__track"><span class="rep-bar__fill" style="width:${c/techMaxN*100}%"></span></span><span class="rep-bar__n">${c}</span></div>`).join('')
+    : '<div class="rep-empty">—</div>';
+
+  // блок сравнения с прошлым периодом (только для неделя/месяц)
+  const cmpHtml = prev ? (()=>{
+    const arrow=(cur,p)=>{ if(!p) return ''; const dif=cur-p; const pct=p?Math.round(dif/p*100):0;
+      const cls=dif>0?'up':(dif<0?'down':'flat');
+      return `<span class="cmp-arrow ${cls}">${dif>0?'▲':(dif<0?'▼':'●')} ${dif>0?'+':''}${pct}%</span>`;
+    };
+    const avgDif = prev.avg && avg ? (avg-prev.avg) : 0;
+    const avgPct = prev.avg ? Math.round(avgDif/prev.avg*100) : 0;
+    return `<div class="rep-card"><h3>Сравнение с предыдущим периодом</h3>
+      <table class="rep-tbl">
+        <tr><td>Поступило</td><td>${all.length} vs ${prev.total} ${arrow(all.length,prev.total)}</td></tr>
+        <tr><td>Закрыто</td><td>${closed.length} vs ${prev.closed} ${arrow(closed.length,prev.closed)}</td></tr>
+        <tr><td>Отменено</td><td>${cancelled} vs ${prev.cancelled} ${arrow(cancelled,prev.cancelled)}</td></tr>
+        <tr><td>Среднее время закрытия</td><td>${times.length?fmtDur(avg):'—'} vs ${prev.avg?fmtDur(prev.avg):'—'}
+          <span class="cmp-arrow ${avgDif<0?'down':(avgDif>0?'up':'flat')}">${avgDif?(avgDif<0?'▼ быстрее на ':'▲ медленнее на ')+Math.abs(avgPct)+'%':''}</span></td></tr>
+      </table>
+      <div class="rep-note">Сравнение: ${prevFrom} — ${prevTo}. ▼ по времени = лучше.</div></div>`;
+  })() : '';
+
+  // «поступление по дням» для режима range
+  let daysHtml = '';
+  if(mode==='range'){
+    const byDay = {};
+    all.forEach(r=>{ if(!r.createdAt) return;
+      const iso = new Date(r.createdAt).toISOString().slice(0,10);
+      byDay[iso] = (byDay[iso]||0) + 1;
+    });
+    const list = Object.entries(byDay).sort();
+    const maxD = Math.max(1, ...list.map(x=>x[1]));
+    daysHtml = list.length
+      ? `<div class="rep-card"><h3>Поступление по дням</h3>${list.map(([d,c])=>`<div class="rep-bar"><span class="rep-bar__lbl" style="width:96px">${d}</span><span class="rep-bar__track"><span class="rep-bar__fill" style="width:${c/maxD*100}%"></span></span><span class="rep-bar__n">${c}</span></div>`).join('')}</div>`
+      : '';
+  }
+
+  $('#reports').innerHTML = daySw + kpis + cmpHtml + `
+    <div class="rep-row">
+      <div class="rep-card"><h3>Кто сколько закрыл</h3>${personsHtml}<div class="rep-note">Имя берётся из реакции в MAX / оператора на доске.</div></div>
+      <div class="rep-card"><h3>Как закрывали</h3>${methodHtml}${extra}</div>
+    </div>
+    <div class="rep-row">
+      <div class="rep-card"><h3>Топ типов техники</h3>${techHtml}<div class="rep-note">Что чаще всего просят.</div></div>
+      <div class="rep-card"><h3>Поступление по часам</h3>${inHoursHtml}<div class="rep-note">Когда идёт больше всего заявок.</div></div>
+    </div>
+    ${daysHtml}
+    <div class="rep-card"><h3>Закрытия по часам</h3>${hoursHtml}</div>`;
+
+  $('#reports').querySelectorAll('.rep-day').forEach(b=>b.onclick=()=>{
+    state.reportDay = b.dataset.d; renderReports();
+  });
+  const dp = $('#repDate');
+  if(dp) dp.onchange = ()=>{ state.reportDay = dp.value; renderReports(); };
+}
+function ymdOffset(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+
+function bindCard(el,r){
+  const btn = el.querySelector('[data-close]');
+  if(btn) btn.onclick = (e)=>{ e.stopPropagation(); closeReq(r.id); };
+  const btnC = el.querySelector('[data-cancel]');
+  if(btnC) btnC.onclick = (e)=>{ e.stopPropagation();
+    if(confirm('Отменить заявку? (заказчик передумал; в статистику закрытий не пойдёт)')) cancelReq(r.id);
+  };
+  const head = el.querySelector('[data-toggle]');
+  if(head) head.onclick = ()=>{
+    const id=String(r.id);
+    if(state.expanded.has(id)) state.expanded.delete(id); else state.expanded.add(id);
+    el.classList.toggle('expanded', state.expanded.has(id));
+  };
+}
+
+function tickTimers(){
+  cards.forEach((el,id)=>{
+    const r = state.reqs.find(x=>x.id===id); if(!r||r.closed) return;
+    const t = el.querySelector('[data-timer] b'); if(t) t.textContent = fmtTimer(nowMs()-r.createdAt);
+  });
+}
+
+function updateCounters(){
+  let open=0,crit=0,att=0,closed=0;
+  state.reqs.forEach(r=>{
+    if(r.closed){ closed++; return; }
+    open++;
+    const s=statusOf(r);
+    if(s==='critical') crit++; else if(s==='attention') att++;
+  });
+  $('#n-open').textContent=open; $('#n-critical').textContent=crit;
+  $('#n-attention').textContent=att; $('#n-closed').textContent=closed;
+  $('#n-all').textContent=state.reqs.length;
+
+  // тревожный баннер
+  const al=$('#alarm');
+  if(crit>0){ al.classList.add('on'); $('#alarmText').textContent = crit+' '+plural(crit,'заявка горит','заявки горят','заявок горят'); }
+  else al.classList.remove('on');
+
+  $('#foot').textContent = `ARKONA · ежедневный реестр заявок · сброс в начале каждого дня · пороги маяка: ${T_ATTENTION}/${T_CRITICAL} мин`;
+  const ds = $('#dayStat');
+  if(ds) ds.innerHTML = `за сегодня&nbsp;·&nbsp;<b style="color:var(--ok)">✓ ${closed} закрыто</b>&nbsp;·&nbsp;<b style="color:var(--amber-deep)">⏳ ${open} открыто</b>`;
+}
+function plural(n,one,few,many){ const m=n%100,d=n%10; if(m>=11&&m<=14)return many; if(d===1)return one; if(d>=2&&d<=4)return few; return many; }
+
+/* ---------- действия ---------- */
+function closeReq(id){
+  const r = state.reqs.find(x=>x.id===id); if(!r||r.closed) return;
+  r.closed=true; r.closedAt=nowMs(); r.closedBy='manual'; r.closedByName=operatorName(); state.alarmed.delete(id);
+  playClose(); render();
+  net.notifyClosed?.(id);
+}
+function cancelReq(id){
+  const r = state.reqs.find(x=>x.id===id); if(!r||r.closed) return;
+  r.closed=true; r.closedAt=nowMs(); r.closedBy='cancel'; r.closedByName=operatorName(); state.alarmed.delete(id);
+  render();
+  net.notifyCancelled?.(id);
+}
+function addReq(r){
+  state.reqs.unshift(r); render();
+  if(state.flow) beep('new');
+}
+
+/* ---------- эскалация: следим за переходами и пищим ---------- */
+function escalationCheck(){
+  state.reqs.forEach(r=>{
+    if(r.closed) return;
+    if(statusOf(r)==='critical' && !state.alarmed.has(r.id)){
+      state.alarmed.add(r.id); beep('critical');
+    }
+  });
+}
+
+/* ---------- цикл ---------- */
+let flowTimer=0;
+function loop(){
+  tickTimers();
+  escalationCheck();
+  // раз в ~1с пересортировка/счётчики (статусы плывут)
+  render();
+}
+
+function scheduleFlow(){
+  clearTimeout(flowTimer);
+  if(!state.flow) return;
+  const delay = 9000 + Math.floor(rnd()*9000); // 9–18 c
+  flowTimer = setTimeout(()=>{ if(state.flow) addReq(makeReq(0)); scheduleFlow(); }, delay);
+}
+
+/* ---------- управление UI ---------- */
+$('#filters').addEventListener('click',e=>{
+  const chip=e.target.closest('.chip'); if(!chip)return;
+  state.filter=chip.dataset.f;
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('active',c===chip));
+  render();
+});
+$('#search').addEventListener('input',e=>{ state.query=e.target.value.trim(); render(); });
+$('#tgSound').addEventListener('click',function(){ state.sound=!state.sound; this.classList.toggle('on',state.sound); if(state.sound) playClose(); });
+function operatorName(){ try{ return (localStorage.getItem('arkona_op')||'').trim(); }catch(e){ return ''; } }
+function refreshOpName(){ const n=operatorName(); const el=$('#opName'); if(el) el.textContent = n || 'оператор'; }
+$('#opSet').addEventListener('click',function(){
+  const cur=operatorName();
+  const n=(prompt('Ваше имя (для отчёта «кто сколько закрыл»). Пусто = убрать:', cur)||'').trim();
+  try{ if(n) localStorage.setItem('arkona_op',n); else localStorage.removeItem('arkona_op'); }catch(e){}
+  refreshOpName();
+});
+refreshOpName();
+
+/* ============================================================
+   Сетевой слой: если рядом есть бэкенд — берём из него.
+   Иначе тихо работаем в демо-режиме.
+   ============================================================ */
+/* Бэкенд: если страница открыта с Netlify — данные берём с ПК через Tailscale.
+   Иначе (открыта с самого бэкенда или локально) — тот же адрес. */
+const BACKEND = (location.hostname.indexOf('netlify')>=0)
+  ? 'https://desktop-p8i290k.tail97f287.ts.net' : '';
+function apiBase(){ return (BACKEND || location.origin).replace(/\/$/,''); }
+function wsBase(){ return apiBase().replace(/^http/, 'ws'); }
+
+const net = {
+  ws:null, wsLive:false, polling:false, pollTimer:0, known:null,
+  init(){
+    const isHttp = location.protocol==='http:'||location.protocol==='https:';
+    if(!isHttp){ this.demo(); return; }            // открыто как file:// → демо
+    const wsUrl = wsBase()+'/ws';
+    try{
+      this.ws = new WebSocket(wsUrl);
+      this.ws.onopen   = ()=>{ this.wsLive=true; this.goLive('LIVE'); this.stopPolling(); };
+      this.ws.onmessage= ev=>{ try{ this.onMessage(JSON.parse(ev.data)); }catch(e){} };
+      this.ws.onerror  = ()=>{};
+      this.ws.onclose  = ()=>{ this.wsLive=false; this.startPolling(); };  // потеряли WS → опрос по HTTP
+      // если WS не поднялся за 2с (туннель режет WSS) — сразу на опрос
+      setTimeout(()=>{ if(!this.wsLive) this.startPolling(); }, 2000);
+    }catch(e){ this.startPolling(); }
+  },
+  goLive(tag){ state.flow=false; $('#liveLabel').textContent='MAX · '+tag; },
+  onMessage(m){
+    if(m.type==='snapshot'){ state.reqs = m.reqs.map(normalize); this.known=new Set(state.reqs.map(r=>String(r.id))); render(); }
+    else if(m.type==='new'){ addReq(normalize(m.req)); this.known&&this.known.add(String(m.req.id)); }
+    else if(m.type==='closed'){ const r=state.reqs.find(x=>x.id==m.id); if(r && !r.closed){ r.closed=true; r.closedAt=r.closedAt||nowMs(); r.closedBy=m.by||r.closedBy; r.closedByName=m.by_name||r.closedByName||''; playClose(); render(); } }
+  },
+  // ---- HTTP-поллинг (надёжный fallback, когда WSS через туннель недоступен) ----
+  startPolling(){
+    if(this.polling) return; this.polling=true; this.goLive('LIVE (опрос)');
+    const tick=async()=>{
+      try{
+        const r = await fetch(apiBase()+'/api/requests', {cache:'no-store'});
+        const data = await r.json();
+        this.reconcile(data.reqs||[]);
+      }catch(e){ if(!state.reqs.length) this.demo(); }   // сервера нет вовсе → демо
+      this.pollTimer = setTimeout(tick, 3500);
+    };
+    tick();
+  },
+  stopPolling(){ this.polling=false; clearTimeout(this.pollTimer); },
+  reconcile(reqs){
+    const first = this.known===null;
+    if(this.known===null) this.known=new Set();
+    const prevOpen = new Set(state.reqs.filter(r=>!r.closed).map(r=>String(r.id)));
+    let beepNew=false, didClose=false;
+    reqs.forEach(r=>{ const id=String(r.id);
+      if(!first && !this.known.has(id) && !r.closed) beepNew=true;            // новая открытая
+      if(!first && r.closed && prevOpen.has(id)) didClose=true;               // была открыта → закрылась
+      this.known.add(id);
+    });
+    state.reqs = reqs.map(normalize);
+    render();
+    if(beepNew) beep('new');
+    if(didClose) playClose();
+  },
+  notifyClosed(id){
+    const by_name = operatorName();
+    if(this.wsLive){ try{ this.ws.send(JSON.stringify({type:'close',id,by_name})); }catch(e){} }
+    else { fetch(apiBase()+'/api/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,by_name})}).catch(()=>{}); }
+  },
+  notifyCancelled(id){
+    const by_name = operatorName();
+    fetch(apiBase()+'/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,by_name})}).catch(()=>{});
+  },
+  demo(){ if(state.reqs.length) return; seed(); render(); scheduleFlow(); },
+};
+function normalize(r){ return Object.assign({closed:false,closedAt:null}, r, { createdAt: r.createdAt||nowMs() }); }
+
+/* ---------- старт ---------- */
+const servedLive = location.protocol==='http:'||location.protocol==='https:';
+if(!servedLive){ seed(); render(); scheduleFlow(); }   // открыт как файл → демо сразу
+else { render(); }                                      // открыт с сервера → ждём живой снапшот (есть демо-фолбэк)
+net.init();
+setInterval(loop, 1000);
+</script>
+</body>
+</html>
